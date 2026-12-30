@@ -77,6 +77,31 @@ class TestPDD < Minitest::Test
     assert(svg.include?('<path '))
   end
 
+  def test_counts_issues_across_pull_request_pages
+    agent = Sawyer::Agent.new('https://api.github.com')
+    date = Time.utc(2020, 1, 1)
+    issue = Sawyer::Resource.new(agent, created_at: date)
+    pull = Sawyer::Resource.new(agent, created_at: date, pull_request: { url: 'https://example.invalid/1' })
+    later = Sawyer::Resource.new(agent, created_at: date + 172_800)
+    pages = [[issue, pull], [pull], [later], []]
+    calls = []
+    client = Object.new
+    client.define_singleton_method(:list_issues) do |repo, state:, page:|
+      calls << [repo, state, page]
+      pages.fetch(page - 1)
+    end
+    base = Class.new(TDX::Base) do
+      define_method(:github_client) { client }
+      define_method(:counts) { |commits| issues(commits) }
+    end
+    actual = base.new('https://github.com/example/repo.git', opts([]))
+    assert_equal(
+      { 'first' => 1, 'second' => 2 },
+      actual.counts([['first', '2020-01-02T00:00:00Z'], ['second', '2020-01-04T00:00:00Z']])
+    )
+    assert_equal((1..4).map { |n| ['example/repo', 'all', n] }, calls)
+  end
+
   private
 
   def opts(args)

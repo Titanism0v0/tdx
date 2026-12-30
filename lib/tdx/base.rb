@@ -179,12 +179,16 @@ excludes.map { |e| "':(exclude,glob)#{e}'" }.join(' '),
       hashes.drop_while { |c| c[0] != sha }.map { |c| c[1] }.inject(:+) || 0
     end
 
-    def github_issue_dates
-      client = if @opts[:login]
+    def github_client
+      if @opts[:login]
         Octokit::Client.new(login: @opts[:login], password: @opts[:password])
       else
         Octokit::Client.new(access_token: ENV.fetch('GITHUB_TOKEN', nil))
       end
+    end
+
+    def github_issue_dates
+      client = github_client
       repo = if @uri.start_with?('git@')
         @uri.gsub(/^git@github\.com:|\.git$/, '')
       else
@@ -195,11 +199,12 @@ excludes.map { |e| "':(exclude,glob)#{e}'" }.join(' '),
       loop do
         page = client.list_issues(
           repo, state: 'all', page: p
-        ).map(&:created_at)
+        )
         break if page.empty?
 
-        list.concat(page)
-        puts "+#{page.length}/#{list.size} issues from GitHub"
+        dates = page.reject(&:pull_request).map(&:created_at)
+        list.concat(dates)
+        puts "+#{dates.length}/#{list.size} issues from GitHub"
         p += 1
       end
       puts "Loaded #{list.length} issues from GitHub repo '#{repo}'"
